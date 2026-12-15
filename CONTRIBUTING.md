@@ -41,11 +41,13 @@ The paid-feature waitlist is an experiment. Both entry points link to one Tally 
 
 ## Favicons
 
-`public/favicon.svg` is the source. The `.ico`, the PNG icons and `manifest.webmanifest` next to it are generated from it: do not edit them by hand. After changing the SVG, run this from the `favicon-forge` repo (a sibling of this one) and look at the result:
+`public/favicon.svg` is the source. The `.ico`, the PNG icons and `manifest.webmanifest` next to it are generated from it: do not edit them by hand. After changing the SVG, run this from the [`faviconka`](https://github.com/gruz0/faviconka) repo (a sibling of this one) and look at the result:
 
 ```bash
-bun run forge <path to this repo>/public/favicon.svg --base '%BASE_URL%'
+bun run faviconka <path to this repo>/public/favicon.svg --base '%BASE_URL%'
 ```
+
+Without cloning it, the [browser version of Faviconka](https://gruz0.github.io/faviconka/?utm_source=linkedin-relationship-navigator&utm_medium=contributing) does the same: drop in the SVG, download the files and unpack them into `public/`.
 
 ## Before submitting a change
 
