@@ -39,6 +39,14 @@ The paid-feature waitlist is an experiment. Both entry points link to one Tally 
 | `bun run test` | Run the test suite once |
 | `bun run capture:showcase` | Recreate fictional-demo assets and the GitHub and Open Graph previews |
 
+## Favicons
+
+`public/favicon.svg` is the source. The `.ico`, the PNG icons and `manifest.webmanifest` next to it are generated from it: do not edit them by hand. After changing the SVG, run this from the `favicon-forge` repo (a sibling of this one) and look at the result:
+
+```bash
+bun run forge <path to this repo>/public/favicon.svg --base '%BASE_URL%'
+```
+
 ## Before submitting a change
 
 Run the same essential checks used by continuous deployment:
