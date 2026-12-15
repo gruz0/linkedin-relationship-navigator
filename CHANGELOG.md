@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+
+### Features
+
+* add Say42 to the footer ([#30](https://github.com/gruz0/linkedin-relationship-navigator/issues/30)) ([507e602](https://github.com/gruz0/linkedin-relationship-navigator/commit/507e602e847d7523aec86bbe4b8ec6869c464e0d))
+
 ## [0.9.0](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.8.0...v0.9.0) (2026-09-30)
 
 
