@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.10.0...v0.11.0) (2026-12-15)
+
+
+### Features
+
+* add a favicon that shows what the app does ([#32](https://github.com/gruz0/linkedin-relationship-navigator/issues/32)) ([7a343fd](https://github.com/gruz0/linkedin-relationship-navigator/commit/7a343fdc6d94d3edb8f359c7c33e7317e96aeb50))
+
 ## [0.10.0](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 
