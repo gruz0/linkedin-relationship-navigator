@@ -129,6 +129,7 @@ import {
 
 const CREATOR_LINKEDIN_URL = 'https://www.linkedin.com/in/alexanderkadyrov/'
 const CREATOR_GITHUB_URL = 'https://github.com/gruz0'
+const SAY42_URL = 'https://say42.com/?utm_source=linkedin-relationship-navigator&utm_medium=footer'
 const LINKEDIN_DOWNLOAD_HELP_URL = 'https://www.linkedin.com/help/linkedin/answer/a1339364'
 
 type ConversationFilter = ConversationStatus | 'all' | 'any'
@@ -717,6 +718,13 @@ function CreatorFooter() {
           </a>
         </strong>
         <small>Small, focused tools for messy real-world workflows.</small>
+        <small>
+          Also by Alexander:{' '}
+          <a href={SAY42_URL} target="_blank" rel="noreferrer">
+            Say42
+          </a>
+          , post on social media every day, even when your week gets busy.
+        </small>
         <small>Cookie-free analytics counts visits and button choices. It never receives archive content.</small>
       </div>
       <nav aria-label="Creator links">

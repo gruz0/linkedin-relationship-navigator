@@ -108,3 +108,11 @@ Open the local address printed by Vite, select **Get Started**, then choose a co
 See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, project scripts, testing, showcase-image generation, and deployment notes.
 
 Common Ground is an independent project and is not affiliated with LinkedIn.
+
+## About the author
+
+I'm [Alexander Kadyrov](https://alexkadyrov.com/), a founding engineer based in Dubai with 20+ years of shipping software. I take a product from the first user conversation to production, without a manager. Common Ground is an example of the kind of focused tool I like to ship: one job, private, browser-only, no sign-up.
+
+**I'm open to founding engineer roles.** I'm looking for an early startup with a problem worth solving, where I own a part of the product end to end. If that's you, [email me](mailto:hi@alexkadyrov.com?subject=Founding%20engineer%20role) or message me on [LinkedIn](https://www.linkedin.com/in/alexanderkadyrov/). In the meantime I take on short projects: [book a call](https://cal.com/alexkadyrov/startups).
+
+I'm also building [Say42](https://say42.com/?utm_source=linkedin-relationship-navigator&utm_medium=readme), which helps you post on social media every day, even when your week gets busy.
