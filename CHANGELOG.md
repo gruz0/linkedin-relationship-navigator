@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.11.0...v0.11.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* add the Google Search Console verification file ([#35](https://github.com/gruz0/linkedin-relationship-navigator/issues/35)) ([cb885b0](https://github.com/gruz0/linkedin-relationship-navigator/commit/cb885b0ca89124f38afec0f2838ea2a2d42dc476))
+
 ## [0.11.0](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.10.0...v0.11.0) (2026-12-15)
 
 
