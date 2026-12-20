@@ -57,6 +57,7 @@ import {
 import { createDemoData, createDemoWorkspace } from './demo'
 import { HighlightedText, MessageContent } from './message-content'
 import { countMessageMatches, messageMatchesSearch, normalizeSearchQuery, textMatchesSearch } from './message-search'
+import { holdFocusIn, useModalDialog } from './modal'
 import {
   matchesOutreachActivity,
   OUTREACH_ACTIVITY_LABELS,
@@ -162,9 +163,13 @@ function loadWorkspace(data: ArchiveData): WorkspaceFile {
   } catch {
     // A broken local copy must not prevent the user from opening their archive.
   }
-  workspace = migrateLegacyLocations(workspace, localStorage.getItem(LEGACY_LOCATION_STORAGE_KEY))
-  localStorage.setItem(WORKSPACE_STORAGE_KEY, serializeWorkspace(workspace))
-  localStorage.removeItem(LEGACY_LOCATION_STORAGE_KEY)
+  try {
+    workspace = migrateLegacyLocations(workspace, localStorage.getItem(LEGACY_LOCATION_STORAGE_KEY))
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, serializeWorkspace(workspace))
+    localStorage.removeItem(LEGACY_LOCATION_STORAGE_KEY)
+  } catch {
+    // Saving is retried, and reported, on the next change.
+  }
   return workspace
 }
 
@@ -211,6 +216,14 @@ function hasStoredWorkspace() {
   } catch {
     return false
   }
+}
+
+function countOf(count: number, one: string, many = `${one}s`) {
+  return `${count.toLocaleString()} ${count === 1 ? one : many}`
+}
+
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 }
 
 function WaitlistAction({ source }: { source: WaitlistSource }) {
@@ -278,7 +291,8 @@ function ImportScreen({ onImport, onDemo }: { onImport: (file: File) => Promise<
       await onImport(file)
       trackValidationEvent('real_export_loaded')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The archive could not be opened.')
+      const reason = cause instanceof Error ? cause.message : 'The archive could not be opened.'
+      setError(`${reason} Choose the complete ZIP from LinkedIn, without unpacking or editing it.`)
       setLoading(false)
     }
   }
@@ -322,7 +336,10 @@ function ImportScreen({ onImport, onDemo }: { onImport: (file: File) => Promise<
         ref={entryDialogRef}
         className={`entry-dialog ${view === 'choices' ? 'entry-dialog-choices' : 'entry-dialog-upload'}`}
         aria-labelledby={view === 'choices' ? 'choices-heading' : view === 'upload' ? 'upload-heading' : undefined}
-        onClose={() => setView('welcome')}
+        onClose={(event) => {
+          // A close event queued before the dialog was reopened must not dismiss it.
+          if (!event.currentTarget.open) setView('welcome')
+        }}
       >
         <button
           type="button"
@@ -385,7 +402,7 @@ function ImportScreen({ onImport, onDemo }: { onImport: (file: File) => Promise<
             onDragOver={(event) => event.preventDefault()}
             onDragLeave={(event) => {
               event.preventDefault()
-              setDragging(false)
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
             }}
             onDrop={(event) => {
               event.preventDefault()
@@ -413,7 +430,11 @@ function ImportScreen({ onImport, onDemo }: { onImport: (file: File) => Promise<
               type="file"
               accept=".zip,application/zip"
               hidden
-              onChange={(event) => void load(event.target.files?.[0])}
+              onChange={(event) => {
+                void load(event.target.files?.[0])
+                // Lets the same file be chosen again after it is replaced on disk.
+                event.target.value = ''
+              }}
             />
             <span className="drop-hint">or drop it here · your archive stays in this browser</span>
             <div className="import-choice">
@@ -422,8 +443,11 @@ function ImportScreen({ onImport, onDemo }: { onImport: (file: File) => Promise<
             <button type="button" className="demo-button" onClick={openDemo} disabled={loading}>
               <Sparkles size={17} /> Explore demo workspace
             </button>
+            <span className="sr-only" role="status">
+              {loading ? 'Reading your archive…' : ''}
+            </span>
             {error && (
-              <div className="import-error">
+              <div className="import-error" role="alert">
                 <CircleAlert size={16} /> {error}
               </div>
             )}
@@ -767,6 +791,8 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
   const workspaceInputRef = useRef<HTMLInputElement>(null)
   const workspaceMenuRef = useRef<HTMLDetailsElement>(null)
   const explorerRef = useRef<HTMLElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const filterPanelRef = useRef<HTMLElement>(null)
   const referenceDate = useMemo(() => new Date(), [])
   const overlayOpen = exportOpen || selectedId !== null || filtersOpen
 
@@ -774,6 +800,44 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
     if (!overlayOpen) return
     return lockDocumentScroll()
   }, [overlayOpen])
+
+  useEffect(() => {
+    // The dashboard replaces the landing page, so it starts at the top with focus on its heading.
+    window.scrollTo(0, 0)
+    headingRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  useEffect(() => {
+    const panel = filterPanelRef.current
+    if (!filtersOpen || !panel) return
+    const release = holdFocusIn(panel, () => setFiltersOpen(false))
+    const desktop = window.matchMedia('(min-width: 821px)')
+    const closeOnDesktop = () => desktop.matches && setFiltersOpen(false)
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop)
+      release()
+    }
+  }, [filtersOpen])
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      const menu = workspaceMenuRef.current
+      if (event.key !== 'Escape' || !menu?.open) return
+      menu.open = false
+      menu.querySelector('summary')?.focus()
+    }
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      const menu = workspaceMenuRef.current
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('pointerdown', closeOnOutsidePress)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('pointerdown', closeOnOutsidePress)
+    }
+  }, [])
 
   const identifiable = useMemo(() => data.connections.filter((person) => person.isIdentifiable), [data])
   const privacyAliases = useMemo(() => createPrivacyAliases(identifiable), [identifiable])
@@ -1057,16 +1121,34 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
 
   const persistWorkspace = (next: WorkspaceFile) => {
     setWorkspace(next)
-    if (!isDemo) localStorage.setItem(WORKSPACE_STORAGE_KEY, serializeWorkspace(next))
+    if (isDemo) return true
+    try {
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, serializeWorkspace(next))
+      return true
+    } catch {
+      setWorkspaceNotice({
+        tone: 'error',
+        message: 'Changes not saved in this browser. Export the workspace to keep a copy.',
+      })
+      return false
+    }
+  }
+
+  const closeWorkspaceMenu = () => {
+    const menu = workspaceMenuRef.current
+    if (!menu) return
+    menu.open = false
+    menu.querySelector('summary')?.focus()
   }
 
   const updateAnnotation = (id: string, draft: AnnotationDraft) => {
     const next = updatePersonAnnotation(workspace, id, draft)
-    persistWorkspace(next)
+    if (!persistWorkspace(next)) return false
     setWorkspaceNotice({
       tone: 'success',
       message: isDemo ? 'Annotation saved for this demo session.' : 'Annotation saved locally.',
     })
+    return true
   }
 
   const importWorkspace = async (file?: File) => {
@@ -1074,15 +1156,16 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
     try {
       const imported = parseWorkspaceFile(await file.text())
       const next = mergeWorkspaces(workspace, imported, data)
-      persistWorkspace(next)
+      if (!persistWorkspace(next)) return
       setWorkspaceNotice({
         tone: 'success',
-        message: `Workspace imported with ${countAnnotations(imported).toLocaleString()} annotated people and ${imported.savedShortlists.length.toLocaleString()} saved shortlists.`,
+        message: `Workspace imported with ${countOf(countAnnotations(imported), 'annotated person', 'annotated people')} and ${countOf(imported.savedShortlists.length, 'saved shortlist')}.`,
       })
     } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : 'The workspace could not be imported.'
       setWorkspaceNotice({
         tone: 'error',
-        message: cause instanceof Error ? cause.message : 'The workspace could not be imported.',
+        message: `${reason} Choose a .json file exported from Common Ground.`,
       })
     } finally {
       if (workspaceInputRef.current) workspaceInputRef.current.value = ''
@@ -1095,8 +1178,9 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
       : 'Clear all annotations and saved shortlists from this browser? Export the workspace first if you need a backup.'
     if (!window.confirm(warning)) return
     const next = createWorkspace(data)
-    persistWorkspace(next)
+    closeWorkspaceMenu()
     setShortlistIds(new Set())
+    if (!persistWorkspace(next)) return
     setWorkspaceNotice({
       tone: 'success',
       message: isDemo ? 'Demo workspace cleared for this session.' : 'Local workspace cleared.',
@@ -1118,7 +1202,9 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
   }
 
   const showExplorer = () => {
-    window.requestAnimationFrame(() => explorerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    window.requestAnimationFrame(() =>
+      explorerRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }),
+    )
   }
 
   const applyQuickQuestion = (question: QuickQuestion) => {
@@ -1173,12 +1259,16 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
     const defaultName = `Shortlist ${new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date())}`
     const name = window.prompt('Name this shortlist', defaultName)
     if (name === null) return
+    if (!name.trim()) {
+      setWorkspaceNotice({ tone: 'error', message: 'Shortlist not saved. Select Save again and enter a name.' })
+      return
+    }
     try {
       const next = createSavedShortlist(workspace, name, shortlistIds)
-      persistWorkspace(next)
+      if (!persistWorkspace(next)) return
       setWorkspaceNotice({
         tone: 'success',
-        message: `Saved “${next.savedShortlists.at(-1)?.name}” with ${shortlistIds.size.toLocaleString()} people.`,
+        message: `Saved “${next.savedShortlists.at(-1)?.name}” with ${countOf(shortlistIds.size, 'person', 'people')}.`,
       })
     } catch (cause) {
       setWorkspaceNotice({
@@ -1193,21 +1283,25 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
     const selectedIds = shortlist.personIds.filter((id) => availableIds.has(id))
     const missingCount = shortlist.personIds.length - selectedIds.length
     setShortlistIds(new Set(selectedIds))
-    workspaceMenuRef.current?.removeAttribute('open')
+    closeWorkspaceMenu()
     setWorkspaceNotice({
       tone: 'success',
       message: missingCount
         ? `Opened “${shortlist.name}”: ${selectedIds.length.toLocaleString()} available, ${missingCount.toLocaleString()} not present in this archive.`
-        : `Opened “${shortlist.name}” with ${selectedIds.length.toLocaleString()} people.`,
+        : `Opened “${shortlist.name}” with ${countOf(selectedIds.length, 'person', 'people')}.`,
     })
   }
 
   const renameShortlist = (shortlist: SavedShortlist) => {
     const name = window.prompt('Rename this shortlist', shortlist.name)
     if (name === null || name.trim() === shortlist.name) return
+    if (!name.trim()) {
+      setWorkspaceNotice({ tone: 'error', message: 'Shortlist not renamed. Select rename again and enter a name.' })
+      return
+    }
     try {
       const next = renameSavedShortlist(workspace, shortlist.id, name)
-      persistWorkspace(next)
+      if (!persistWorkspace(next)) return
       setWorkspaceNotice({ tone: 'success', message: `Renamed shortlist to “${name.trim()}”.` })
     } catch (cause) {
       setWorkspaceNotice({
@@ -1222,7 +1316,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
       !window.confirm(`Delete the saved shortlist “${shortlist.name}”? This will not delete any people or annotations.`)
     )
       return
-    persistWorkspace(deleteSavedShortlist(workspace, shortlist.id))
+    if (!persistWorkspace(deleteSavedShortlist(workspace, shortlist.id))) return
     setWorkspaceNotice({ tone: 'success', message: `Deleted “${shortlist.name}”.` })
   }
 
@@ -1241,14 +1335,14 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
       )
     }
     setExportNotice(
-      `${exportRows.length.toLocaleString()} people exported as ${format === 'csv' ? 'CSV' : 'Markdown'}.`,
+      `${countOf(exportRows.length, 'person', 'people')} exported as ${format === 'csv' ? 'CSV' : 'Markdown'}.`,
     )
   }
 
   const copyShortlist = async () => {
     try {
       await navigator.clipboard.writeText(shortlistToCopyText(exportRows, privacyMode))
-      setExportNotice(`${exportRows.length.toLocaleString()} people copied to the clipboard.`)
+      setExportNotice(`${countOf(exportRows.length, 'person', 'people')} copied to the clipboard.`)
     } catch {
       setExportNotice('Clipboard access was unavailable. Download CSV or Markdown instead.')
     }
@@ -1280,7 +1374,13 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
               {privacyMode ? 'Privacy on' : 'Privacy mode'}
             </button>
             <details className="workspace-menu" ref={workspaceMenuRef}>
-              <summary>
+              <summary
+                aria-label={
+                  workspaceArtifactCount > 0
+                    ? `Workspace, ${countOf(workspaceArtifactCount, 'saved item')}`
+                    : 'Workspace'
+                }
+              >
                 <StickyNote size={16} /> <span className="workspace-label">Workspace</span>
                 {workspaceArtifactCount > 0 && <span className="workspace-count">{workspaceArtifactCount}</span>}
                 <ChevronDown size={13} />
@@ -1303,7 +1403,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                             <ListTree size={15} />
                             <span>
                               <strong>{shortlist.name}</strong>
-                              <small>{shortlist.personIds.length.toLocaleString()} people</small>
+                              <small>{countOf(shortlist.personIds.length, 'person', 'people')}</small>
                             </span>
                           </button>
                           <div className="saved-shortlist-actions">
@@ -1327,14 +1427,26 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                     </ul>
                   </section>
                 )}
-                <button type="button" onClick={() => downloadWorkspace(workspace)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadWorkspace(workspace)
+                    closeWorkspaceMenu()
+                  }}
+                >
                   <FileDown size={16} />
                   <span>
                     <strong>Export workspace</strong>
                     <small>Download annotations and saved lists as JSON</small>
                   </span>
                 </button>
-                <button type="button" onClick={() => workspaceInputRef.current?.click()}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    workspaceInputRef.current?.click()
+                    closeWorkspaceMenu()
+                  }}
+                >
                   <FileUp size={16} />
                   <span>
                     <strong>Import workspace</strong>
@@ -1364,15 +1476,17 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
         </div>
       </header>
 
-      {workspaceNotice && (
-        <div className={`workspace-notice ${workspaceNotice.tone}`}>
-          {workspaceNotice.tone === 'success' ? <Check size={16} /> : <CircleAlert size={16} />}
-          <span>{workspaceNotice.message}</span>
-          <button type="button" onClick={() => setWorkspaceNotice(null)} aria-label="Dismiss">
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <div role="status">
+        {workspaceNotice && (
+          <div className={`workspace-notice ${workspaceNotice.tone}`}>
+            {workspaceNotice.tone === 'success' ? <Check size={16} /> : <CircleAlert size={16} />}
+            <span>{workspaceNotice.message}</span>
+            <button type="button" onClick={() => setWorkspaceNotice(null)} aria-label="Dismiss notice">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+      </div>
 
       {privacyMode && (
         <div className="privacy-watermark">
@@ -1389,11 +1503,13 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
         <section className="dashboard-heading">
           <div>
             <p className="overline">Relationship workspace</p>
-            <h1>Your network at a glance</h1>
+            <h1 ref={headingRef} tabIndex={-1}>
+              Your network at a glance
+            </h1>
             <p>
               {isDemo
-                ? `${identifiable.length.toLocaleString()} fictional connections created to explore every feature safely.`
-                : `${identifiable.length.toLocaleString()} identifiable connections, current through this export.`}
+                ? `${countOf(identifiable.length, 'fictional connection')} created to explore every feature safely.`
+                : `${countOf(identifiable.length, 'identifiable connection')}, current through this export.`}
             </p>
           </div>
           <div className={`archive-chip ${isDemo ? 'is-demo' : ''}`}>
@@ -1409,7 +1525,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
             icon={<Users />}
             value={identifiable.length}
             label="Connections"
-            detail={`${data.unavailableConnectionCount} unavailable profiles omitted`}
+            detail={`${countOf(data.unavailableConnectionCount, 'unavailable profile')} omitted`}
           />
           <StatCard
             icon={<BriefcaseBusiness />}
@@ -1422,7 +1538,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
             icon={<MessageCircle />}
             value={messagedCount}
             label="With messages"
-            detail={`${data.messageCount.toLocaleString()} messages in archive`}
+            detail={`${countOf(data.messageCount, 'message')} in archive`}
             tone="blue"
           />
           <StatCard icon={<Inbox />} value={twoWayCount} label="Two-way" detail="Both sent and received" tone="green" />
@@ -1495,6 +1611,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
               type="button"
               onClick={() => setDubaiSignalsOnly((current) => !current)}
               className={dubaiSignalsOnly ? 'is-active' : ''}
+              aria-pressed={dubaiSignalsOnly}
             >
               {dubaiSignalsOnly && <Check size={14} />} Dubai company hints
             </button>
@@ -1502,7 +1619,12 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
         </section>
 
         <section className="explorer" ref={explorerRef}>
-          <aside className={`filter-panel ${filtersOpen ? 'mobile-open' : ''}`} aria-label="Connection filters">
+          <aside
+            ref={filterPanelRef}
+            className={`filter-panel ${filtersOpen ? 'mobile-open' : ''}`}
+            role={filtersOpen ? 'dialog' : undefined}
+            aria-label="Connection filters"
+          >
             <div className="filter-panel-heading">
               <span>
                 <SlidersHorizontal size={16} />
@@ -1534,6 +1656,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                         type="button"
                         key={role}
                         className={active ? 'active' : ''}
+                        aria-pressed={active}
                         onClick={() => {
                           const next = new Set(selectedRoles)
                           if (active) next.delete(role)
@@ -1590,7 +1713,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                 <div className="select-wrap">
                   <MessageCircle size={15} />
                   <select
-                    aria-label="Conversation"
+                    aria-label="Archived conversation"
                     value={conversation}
                     onChange={(event) => setConversation(event.target.value as ConversationFilter)}
                   >
@@ -1684,7 +1807,11 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                 ) : (
                   <div className="select-wrap">
                     <MapPin size={15} />
-                    <select value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)}>
+                    <select
+                      aria-label="Location annotation"
+                      value={locationFilter}
+                      onChange={(event) => setLocationFilter(event.target.value)}
+                    >
                       <option value="all">All locations</option>
                       <option value="unknown">Not annotated</option>
                       {cityOptions.map((city) => (
@@ -1700,7 +1827,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
 
               {activeFilterCount > 0 && (
                 <button type="button" className="clear-filter" onClick={clearFilters}>
-                  Clear {activeFilterCount} filters
+                  Clear {countOf(activeFilterCount, 'filter')}
                 </button>
               )}
             </div>
@@ -1730,6 +1857,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                 <label className="search-box">
                   <Search size={18} />
                   <input
+                    aria-label="Search connections"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={
@@ -1737,7 +1865,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                     }
                   />
                   {query && (
-                    <button type="button" onClick={() => setQuery('')}>
+                    <button type="button" onClick={() => setQuery('')} aria-label="Clear search">
                       <X size={15} />
                     </button>
                   )}
@@ -1747,7 +1875,11 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                 </button>
                 <label className="sort-control">
                   <ArrowDownUp size={16} />
-                  <select value={sort} onChange={(event) => setSort(event.target.value as SortMode)}>
+                  <select
+                    aria-label="Sort by"
+                    value={sort}
+                    onChange={(event) => setSort(event.target.value as SortMode)}
+                  >
                     <option value="connected">Recently connected</option>
                     <option value="activity">My recent activity</option>
                     <option value="contacted">Recent archived message</option>
@@ -1768,7 +1900,7 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                   >
                     {RESULT_BATCH_SIZES.map((size) => (
                       <option key={size} value={size}>
-                        {size} at a time
+                        Show {size}
                       </option>
                     ))}
                   </select>
@@ -1790,60 +1922,70 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
                       }}
                     >
                       {role}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   ))}
                   {outreachStatus !== 'all' && (
                     <button type="button" onClick={() => setOutreachStatus('all')}>
                       {OUTREACH_STATUS_LABELS[outreachStatus]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {outreachActivity !== 'all' && (
                     <button type="button" onClick={() => setOutreachActivity('all')}>
                       My activity: {OUTREACH_ACTIVITY_LABELS[outreachActivity]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {conversation !== 'all' && (
                     <button type="button" onClick={() => setConversation('all')}>
                       {conversationFilterLabels[conversation]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {recency !== 'all' && (
                     <button type="button" onClick={() => setRecency('all')}>
                       {RECENCY_FILTER_LABELS[recency]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {messageDepth !== 'all' && (
                     <button type="button" onClick={() => setMessageDepth('all')}>
                       {MESSAGE_DEPTH_FILTER_LABELS[messageDepth]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {threadCount !== 'all' && (
                     <button type="button" onClick={() => setThreadCount('all')}>
                       {THREAD_COUNT_FILTER_LABELS[threadCount]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {lastDirection !== 'all' && (
                     <button type="button" onClick={() => setLastDirection('all')}>
                       {LAST_DIRECTION_FILTER_LABELS[lastDirection]}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {!privacyMode && locationFilter !== 'all' && (
                     <button type="button" onClick={() => setLocationFilter('all')}>
                       {locationFilter === 'unknown' ? 'Location: Not annotated' : `Location: ${locationFilter}`}
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
                   {!privacyMode && dubaiSignalsOnly && (
                     <button type="button" onClick={() => setDubaiSignalsOnly(false)}>
                       Dubai company hints
+                      <span className="sr-only">, remove filter</span>
                       <X size={12} />
                     </button>
                   )}
@@ -1856,17 +1998,21 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
 
             {filtered.length > 0 && (
               <div className="selection-tools">
-                <button type="button" onClick={toggleFilteredShortlist} aria-pressed={allFilteredSelected}>
+                <button type="button" onClick={toggleFilteredShortlist} data-selected={allFilteredSelected}>
                   <span className="selection-box" aria-hidden="true">
                     {allFilteredSelected && <Check size={12} />}
                   </span>
                   {allFilteredSelected
-                    ? `Deselect ${filtered.length.toLocaleString()} results`
-                    : `Select all ${filtered.length.toLocaleString()} results`}
+                    ? `Deselect ${countOf(filtered.length, 'result')}`
+                    : `Select all ${countOf(filtered.length, 'result')}`}
                 </button>
                 {shortlistIds.size > 0 && <span>{shortlistIds.size.toLocaleString()} selected in total</span>}
               </div>
             )}
+
+            <span className="sr-only" role="status">
+              {filtered.length === 0 ? 'No people match this view' : countOf(filtered.length, 'result')}
+            </span>
 
             <div className="people-list">
               <div className="people-head">
@@ -1904,10 +2050,10 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
             </div>
 
             {filtered.length > 0 && (
-              <div className="result-progress" aria-live="polite">
+              <div className="result-progress">
                 <span>
                   Showing <strong>{Math.min(visibleCount, filtered.length).toLocaleString()}</strong> of{' '}
-                  {filtered.length.toLocaleString()} results
+                  {countOf(filtered.length, 'result')}
                 </span>
                 {visibleCount < filtered.length && (
                   <button
@@ -1939,7 +2085,12 @@ export function Dashboard({ data, isDemo, onReset }: { data: ArchiveData; isDemo
           <button type="button" className="shortlist-review" onClick={openExport}>
             Review &amp; export
           </button>
-          <button type="button" className="shortlist-clear" onClick={() => setShortlistIds(new Set())}>
+          <button
+            type="button"
+            className="shortlist-clear"
+            aria-label="Clear selection"
+            onClick={() => setShortlistIds(new Set())}
+          >
             Clear
           </button>
         </aside>
@@ -2025,15 +2176,32 @@ function ShortlistExportDialog({
   onDownload: (format: 'csv' | 'markdown') => void
   onClose: () => void
 }) {
+  const dialogRef = useModalDialog()
+
   return (
-    <div className="export-layer">
-      <button type="button" className="export-backdrop" onClick={onClose} aria-label="Close export preview" />
-      <section className="export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-heading">
+    <dialog
+      ref={dialogRef}
+      className="export-layer"
+      aria-labelledby="export-heading"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section className="export-dialog">
         <header>
           <div>
             <p className="overline">Selected shortlist</p>
             <h2 id="export-heading">Review before exporting</h2>
-            <span>{rows.length.toLocaleString()} people selected</span>
+            <span>{countOf(rows.length, 'person', 'people')} selected</span>
           </div>
           <button type="button" className="export-close" onClick={onClose} aria-label="Close export preview">
             <X size={18} />
@@ -2070,7 +2238,8 @@ function ShortlistExportDialog({
             <h3 id="export-preview-heading">Preview</h3>
             {rows.length > 3 && <span>First 3 of {rows.length.toLocaleString()} rows</span>}
           </div>
-          <div className="export-table-wrap">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container needs focus to scroll by keyboard. */}
+          <section className="export-table-wrap" tabIndex={0} aria-label="Export preview table">
             <table>
               <thead>
                 <tr>
@@ -2089,18 +2258,20 @@ function ShortlistExportDialog({
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
         </section>
 
-        {notice && (
-          <p className="export-notice" role="status">
-            <Check size={14} /> {notice}
-          </p>
-        )}
+        <div role="status">
+          {notice && (
+            <p className="export-notice">
+              <Check size={14} /> {notice}
+            </p>
+          )}
+        </div>
 
         <footer>
           <button type="button" className="export-copy" onClick={onCopy}>
-            <Check size={15} /> Copy list
+            <Copy size={15} /> Copy list
           </button>
           <button type="button" onClick={() => onDownload('markdown')}>
             <StickyNote size={15} /> Download Markdown
@@ -2110,7 +2281,7 @@ function ShortlistExportDialog({
           </button>
         </footer>
       </section>
-    </div>
+    </dialog>
   )
 }
 
@@ -2155,7 +2326,9 @@ export function PersonRow({
       )}
       <button type="button" className="person-row" onClick={onClick}>
         <span className="person-cell">
-          <span className="avatar">{presentation.avatar}</span>
+          <span className="avatar" aria-hidden="true">
+            {presentation.avatar}
+          </span>
           <span className="person-name">
             <strong>{presentation.name}</strong>
             <small>
@@ -2194,7 +2367,7 @@ export function PersonRow({
             <strong>{conversationLabels[stats.status]}</strong>
             <small>
               {stats.messageCount
-                ? `${stats.messageCount} messages · ${stats.conversationCount} ${stats.conversationCount === 1 ? 'thread' : 'threads'} · last by ${stats.lastDirection === 'sent' ? 'you' : 'them'} · ${formatDate(stats.lastMessageAt)}`
+                ? `${countOf(stats.messageCount, 'message')} · ${countOf(stats.conversationCount, 'thread')} · last by ${stats.lastDirection === 'sent' ? 'you' : 'them'} · ${formatDate(stats.lastMessageAt)}`
                 : 'No URL match in archive'}
             </small>
             {!privacyMode && messageMatchCount > 0 && (
@@ -2205,11 +2378,15 @@ export function PersonRow({
           </span>
         </span>
         <span className="date-cell">{formatDate(person.connectedOn, person.connectedOnRaw)}</span>
-        <span className="row-arrow">›</span>
+        <span className="row-arrow" aria-hidden="true">
+          ›
+        </span>
       </button>
     </div>
   )
 }
+
+type DrawerSection = 'progress' | 'annotation'
 
 export function PersonDrawer({
   person,
@@ -2227,7 +2404,7 @@ export function PersonDrawer({
   privacyMode: boolean
   privacyAliases: PrivacyAliases
   messageSearchQuery?: string
-  onAnnotationChange: (draft: AnnotationDraft) => void
+  onAnnotationChange: (draft: AnnotationDraft) => boolean | undefined
   onClose: () => void
 }) {
   const stats = statsFor(data, person.id)
@@ -2258,6 +2435,8 @@ export function PersonDrawer({
   const [draftLastContactedAt, setDraftLastContactedAt] = useState(lastContactedAt)
   const [messageLimit, setMessageLimit] = useState(8)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'profile' | 'messages' | 'error'>('idle')
+  const [saveResult, setSaveResult] = useState<{ section: DrawerSection; ok: boolean } | null>(null)
+  const dialogRef = useModalDialog()
   const presentation = personPresentation(person, privacyAliases, privacyMode)
   const externalUrl = privacyMode ? '' : linkedInUrl(person.profileUrl)
   const parsedDraftTags = [
@@ -2282,25 +2461,41 @@ export function PersonDrawer({
     draftLocation.trim() !== location || parsedDraftTags.join('|') !== tags.join('|') || draftNotes.trim() !== notes
   const outreachChanged = draftOutreachStatus !== outreachStatus || draftLastContactedAt.trim() !== lastContactedAt
 
-  const saveDraft = () =>
-    onAnnotationChange({
+  const saveDraft = (section: DrawerSection) => {
+    const saved = onAnnotationChange({
       location: draftLocation,
       tags: parsedDraftTags,
       notes: draftNotes,
       outreachStatus: draftOutreachStatus,
       lastContactedAt: draftLastContactedAt,
     })
+    setSaveResult({ section, ok: saved !== false })
+  }
 
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [onClose])
+  const saveStatus = (section: DrawerSection) => {
+    const result = saveResult?.section === section ? saveResult : null
+    const changed = section === 'progress' ? outreachChanged : annotationChanged
+    return (
+      <p className={`drawer-save-status ${result?.ok === false ? 'is-error' : ''}`} role="status">
+        {result?.ok === false
+          ? 'Changes not saved in this browser. Export the workspace to keep a copy.'
+          : result && !changed
+            ? 'Changes saved.'
+            : ''}
+      </p>
+    )
+  }
+
+  const requestClose = () => {
+    const unsaved = outreachChanged || (!privacyMode && annotationChanged)
+    if (unsaved && !window.confirm('Discard unsaved changes to this person?')) return
+    onClose()
+  }
 
   useEffect(() => {
     if (!messageJumpPending || !firstMessageMatchRef.current) return
     const frame = window.requestAnimationFrame(() => {
-      firstMessageMatchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      firstMessageMatchRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
       setMessageJumpPending(false)
     })
     return () => window.cancelAnimationFrame(frame)
@@ -2309,7 +2504,7 @@ export function PersonDrawer({
   const jumpToFirstMessageMatch = () => {
     if (firstMatchingMessageIndex < 0) return
     if (firstMatchingMessageIndex < messageLimit && firstMessageMatchRef.current) {
-      firstMessageMatchRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      firstMessageMatchRef.current.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
       return
     }
     setMessageJumpPending(true)
@@ -2328,14 +2523,31 @@ export function PersonDrawer({
   }
 
   return (
-    <div className="drawer-layer">
-      <button type="button" className="drawer-backdrop" onClick={onClose} aria-label="Close relationship details" />
-      <aside className="person-drawer" role="dialog" aria-modal="true" aria-label={`${presentation.name} details`}>
-        <button type="button" className="drawer-close" onClick={onClose} aria-label="Close">
+    <dialog
+      ref={dialogRef}
+      className="drawer-layer"
+      aria-label={`${presentation.name} details`}
+      onCancel={(event) => {
+        event.preventDefault()
+        requestClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        requestClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) requestClose()
+      }}
+    >
+      <div className="person-drawer">
+        <button type="button" className="drawer-close" onClick={requestClose} aria-label="Close relationship details">
           <X size={19} />
         </button>
         <div className="drawer-profile">
-          <div className="avatar avatar-large">{presentation.avatar}</div>
+          <div className="avatar avatar-large" aria-hidden="true">
+            {presentation.avatar}
+          </div>
           <div>
             <h2>{presentation.name}</h2>
             <p>
@@ -2372,26 +2584,24 @@ export function PersonDrawer({
               className="drawer-copy"
               onClick={() => void copyPersonCard(true)}
               disabled={privacyMode || messages.length === 0}
-              title={
-                privacyMode
-                  ? 'Turn off Privacy mode to copy message contents.'
-                  : messages.length === 0
-                    ? 'No messages are available to copy.'
-                    : undefined
-              }
             >
               {copyStatus === 'messages' ? <Check size={15} /> : <MessageCircle size={15} />}
               {copyStatus === 'messages' ? 'Messages copied' : 'Copy with messages'}
             </button>
           </div>
         </div>
+        {(privacyMode || messages.length === 0) && (
+          <p className="drawer-copy-reason">
+            {privacyMode ? 'Turn off Privacy mode to copy message contents.' : 'No messages are available to copy.'}
+          </p>
+        )}
         <p className={`drawer-copy-status ${copyStatus === 'error' ? 'is-error' : ''}`} aria-live="polite">
           {copyStatus === 'profile'
             ? privacyMode
               ? 'Profile copied with identifying details and private content omitted.'
               : 'Profile copied as structured Markdown.'
             : copyStatus === 'messages'
-              ? `Profile and ${messages.length.toLocaleString()} ${messages.length === 1 ? 'message' : 'messages'} copied oldest to newest.`
+              ? `Profile and ${countOf(messages.length, 'message')} copied oldest to newest.`
               : copyStatus === 'error'
                 ? 'Could not access the clipboard. Check this browser’s clipboard permission.'
                 : ''}
@@ -2419,10 +2629,11 @@ export function PersonDrawer({
                 ))}
               </select>
             </label>
-            <label>
-              <span>Last touch</span>
+            <div className="outreach-field">
+              <label htmlFor="last-touch">Last touch</label>
               <span className="date-input-row">
                 <input
+                  id="last-touch"
                   type="date"
                   value={draftLastContactedAt}
                   max={localDateValue()}
@@ -2443,16 +2654,17 @@ export function PersonDrawer({
                   Today
                 </button>
               </span>
-            </label>
+            </div>
           </div>
           <div className="context-editor-footer">
             <small>
               {lastContactedAt ? `Last touch ${formatWorkspaceDate(lastContactedAt)}` : 'No activity logged yet'}
             </small>
-            <button type="button" onClick={saveDraft} disabled={!outreachChanged}>
+            <button type="button" onClick={() => saveDraft('progress')} disabled={!outreachChanged}>
               <Check size={15} /> Save progress
             </button>
           </div>
+          {saveStatus('progress')}
         </section>
 
         {privacyMode ? (
@@ -2507,10 +2719,11 @@ export function PersonDrawer({
               <small>
                 {annotationUpdatedAt ? `Last updated ${formatDate(annotationUpdatedAt)}` : 'No annotation yet'}
               </small>
-              <button type="button" onClick={saveDraft} disabled={!annotationChanged}>
+              <button type="button" onClick={() => saveDraft('annotation')} disabled={!annotationChanged}>
                 <Check size={15} /> Save annotation
               </button>
             </div>
+            {saveStatus('annotation')}
           </section>
         )}
 
@@ -2521,7 +2734,9 @@ export function PersonDrawer({
               <h3>{conversationLabels[stats.status]}</h3>
             </div>
             {stats.messageCount > 0 && (
-              <span className={`conversation-badge status-${stats.status}`}>{stats.messageCount} messages</span>
+              <span className={`conversation-badge status-${stats.status}`}>
+                {countOf(stats.messageCount, 'message')}
+              </span>
             )}
           </div>
           {stats.messageCount > 0 ? (
@@ -2627,8 +2842,8 @@ export function PersonDrawer({
             </div>
           )}
         </section>
-      </aside>
-    </div>
+      </div>
+    </dialog>
   )
 }
 
