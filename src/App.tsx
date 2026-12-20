@@ -129,6 +129,7 @@ import {
 } from './workspace'
 
 const CREATOR_LINKEDIN_URL = 'https://www.linkedin.com/in/alexanderkadyrov/'
+const CREATOR_SITE_URL = 'https://alexkadyrov.com/'
 const CREATOR_GITHUB_URL = 'https://github.com/gruz0'
 const SAY42_URL = 'https://say42.com/?utm_source=linkedin-relationship-navigator&utm_medium=footer'
 const LINKEDIN_DOWNLOAD_HELP_URL = 'https://www.linkedin.com/help/linkedin/answer/a1339364'
@@ -737,7 +738,7 @@ function CreatorFooter() {
         <span className="creator-kicker">Made thoughtfully in Dubai</span>
         <strong>
           Built by{' '}
-          <a href={CREATOR_LINKEDIN_URL} target="_blank" rel="noreferrer">
+          <a href={CREATOR_SITE_URL} target="_blank" rel="noreferrer">
             Alexander Kadyrov
           </a>
         </strong>
