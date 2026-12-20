@@ -2,7 +2,7 @@
   "name": "linkedin-relationship-navigator",
   "private": true,
   "license": "MIT",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "packageManager": "bun@1.3.14",
   "type": "module",
   "scripts": {

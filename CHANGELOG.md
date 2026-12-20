@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.11.2...v0.12.0) (2026-12-20)
+
+
+### Features
+
+* link the footer credit to alexkadyrov.com ([#39](https://github.com/gruz0/linkedin-relationship-navigator/issues/39)) ([854dcac](https://github.com/gruz0/linkedin-relationship-navigator/commit/854dcac7a5d48ad08b393f01c3c95fc5956ecd77))
+
 ## [0.11.2](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.11.1...v0.11.2) (2026-12-20)
 
 
