@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.11.1...v0.11.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* improve accessibility, mobile layout and error messages ([#37](https://github.com/gruz0/linkedin-relationship-navigator/issues/37)) ([603402c](https://github.com/gruz0/linkedin-relationship-navigator/commit/603402ca50ddfc24b8b584c372960e48277890d3))
+
 ## [0.11.1](https://github.com/gruz0/linkedin-relationship-navigator/compare/v0.11.0...v0.11.1) (2026-12-19)
 
 
