@@ -70,7 +70,8 @@ async function waitForServer() {
 
 async function openDemo(page: Page) {
   await page.goto(address, { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: 'Explore demo workspace' }).click()
+  await page.getByRole('button', { name: 'Get Started' }).first().click()
+  await page.getByRole('button', { name: /Try demo data/ }).click()
   await page.locator('.people-list').waitFor()
   await page.addStyleTag({
     content:
@@ -170,7 +171,7 @@ try {
   await capturePage(page, 'workspace-overview')
 
   await page.getByRole('button', { name: /^Founder\s/ }).click()
-  await page.getByLabel('Two-way').check({ force: true })
+  await page.getByLabel('Archived conversation').selectOption('two-way')
   await page.locator('.explorer').scrollIntoViewIfNeeded()
   await capturePage(page, 'filtered-founders')
 
