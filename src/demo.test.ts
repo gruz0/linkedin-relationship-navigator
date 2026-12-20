@@ -42,6 +42,7 @@ describe('fictional demo workspace', () => {
     expect(html).not.toContain('Inside Common Ground')
     expect(html).not.toContain('type="file"')
     expect(html).toContain('https://www.linkedin.com/in/alexanderkadyrov/')
+    expect(html).toContain('https://alexkadyrov.com/')
     expect(html).toContain('https://github.com/gruz0')
   })
 
